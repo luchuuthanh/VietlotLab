@@ -1,0 +1,32 @@
+name: VietlotLab training
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/train.yml']
+concurrency:
+  group: vietlotlab-progress
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  train:
+    if: github.repository == 'luchuuthanh/VietlotLab' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resume from checkpoints
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git show-ref --verify --quiet refs/remotes/origin/progress; then
+            git switch -c progress origin/progress
+            git restore --source="$GITHUB_SHA" -- train.py
+          else
+            git switch -c progress
+          fi
+          PUSH_PROGRESS=1 python3 train.py 100
