@@ -1,0 +1,51 @@
+name: Sync VietlotLab to Supabase
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/supabase.yml']
+  workflow_run:
+    workflows: ['VietlotLab training']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: vietlot-supabase
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'luchuuthanh/VietlotLab' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: progress
+          persist-credentials: false
+          sparse-checkout: results
+      - name: Send verified checkpoints with a short-lived GitHub identity
+        run: |
+          python3 - <<'PY'
+          import json,os,subprocess,urllib.request as http,pathlib,time
+          root=pathlib.Path("results")
+          def read(p):return json.loads(p.read_text())
+          status=read(root/"status.json")
+          records={g:read(root/g/"checkpoint.json")["records"] for g in ("LOTO_6_45","LOTO_6_55","KENO")}
+          sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          print("progress",sha,flush=True)
+          data=json.dumps(dict(status=status,records=records,sha=sha)).encode()
+          token_url=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]+"&audience=vietlotlab-wwlohfzzjkysoqmaetjo"
+          token=json.load(http.urlopen(http.Request(token_url,headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}),timeout=30))["value"]
+          req=http.Request("https://wwlohfzzjkysoqmaetjo.supabase.co/functions/v1/vietlot-sync",data=data,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+          for i in range(3):
+              try:
+                  result=json.load(http.urlopen(req,timeout=45))
+                  break
+              except Exception:
+                  if i==2:raise
+                  time.sleep(5)
+          if result["draws"]!=sum(map(len,records.values())):raise ValueError("wrong row count")
+          print("Verified",result)
+          PY
