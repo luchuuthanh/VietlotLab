@@ -1,11 +1,7 @@
 name: VietlotLab training
 on:
-  schedule:
-    - cron: '17 */2 * * *'
+  # Supabase Cron (vietlotlab-2h) dispatches this workflow. Manual resume remains available.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/train.yml']
 concurrency:
   group: vietlotlab-progress
   cancel-in-progress: false
