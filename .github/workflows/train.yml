@@ -31,8 +31,28 @@ jobs:
             git switch -c progress
           fi
           if python -c 'import json; s=json.load(open("results/status.json")); assert len(s)==3 and all(g["count"]==g["total"]==g.get("deep",{}).get("count") for g in s.values())' 2>/dev/null; then
-            echo "All available training draws processed. No additional training."
+            echo "Legacy study complete."
             exit 0
           fi
           python -m pip install --only-binary=:all: numpy==2.3.5
           OPENBLAS_NUM_THREADS=1 PUSH_PROGRESS=1 python deep.py
+
+      - name: Compare eight algorithms on four list sizes
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -eu
+          git show "$GITHUB_SHA:compare.py" >compare.py
+          if ! python -c 'import json; s=json.load(open("results/status.json")); assert len(s)==3 and all(g["count"]==g["total"]==g.get("deep",{}).get("count") for g in s.values())'; then exit 0; fi
+          if [ -f results/v2/LOTO_6_45.json ] && [ -f results/v2/LOTO_6_55.json ] && [ -f results/v2/KENO.json ]; then exit 0; fi
+          python -m pip install --only-binary=:all: numpy==2.3.5 scikit-learn==1.8.0 xgboost-cpu==3.0.4
+          python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          for game in LOTO_6_45 LOTO_6_55 KENO; do
+            python compare.py "$game"
+            git add "results/v2/$game.json"
+            if ! git diff --cached --quiet; then
+              git commit -m "V2: $game eight-model walk-forward results"
+              git push origin HEAD:progress
+            fi
+          done
