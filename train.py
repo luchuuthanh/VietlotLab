@@ -7,6 +7,10 @@ GAMES={
  'LOTO_6_45':('mega_6_45',45,6,6,1,1596,'eb0bb5bbaad57332bcc9ae59cbca8ebbe5b0e3457e74b4e89ea02eec0abc58d1'),
  'LOTO_6_55':('power_6_55',55,6,6,1,1431,'c8b9527f00e833b4a32918db4675de45bd6135a6e4f20474bc22263924a4236a'),
  'KENO':('keno',80,20,10,302988,305068,'34bcb187f85a043b9e86210beabe08475a60cbc89fc9969f3750cb967deb616e')}
+# Pause training only. Keep the original definition and historical checkpoints.
+PAUSED_GAMES = {'KENO'}
+GAMES = {key: spec for key, spec in GAMES.items() if key not in PAUSED_GAMES}
+
 def load(name,lo,hi,sha,n,d):
     filename=name+'_all_day.csv'
     if os.getenv('DATA_DIR'):
