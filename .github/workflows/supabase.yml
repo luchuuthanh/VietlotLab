@@ -31,17 +31,25 @@ jobs:
           import json,os,subprocess,urllib.request as http,pathlib,time
           root=pathlib.Path("results")
           def read(p):return json.loads(p.read_text())
-          status=read(root/"status.json")
-          records={g:read(root/g/"checkpoint.json")["records"] for g in ("LOTO_6_45","LOTO_6_55","KENO")}
-          deep={g:read(root/g/"deep.json")["records"] for g in records if "deep" in status[g]}
-          if os.getenv("GITHUB_EVENT_NAME")=="workflow_run":
-              train_id=str(read(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]))["workflow_run"]["id"])
-              if not any(train_id in [s["run"],s.get("deep",{}).get("run")] for s in status.values()):
-                  print("No changes from this training run")
-                  raise SystemExit()
-          sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-          print("progress",sha,flush=True)
-          data=json.dumps(dict(status=status,records=records,deep=deep,sha=sha)).encode()
+          games=("LOTO_6_45","LOTO_6_55","KENO")
+          if all((root/"v2"/(g+".json")).exists() for g in games):
+              comparison={g:read(root/"v2"/(g+".json")) for g in games}
+              records={g:c["rows"] for g,c in comparison.items()}
+              sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+              data=json.dumps(dict(comparison=comparison,sha=sha),separators=(",",":")).encode()
+          else:
+              if os.getenv("GITHUB_EVENT_NAME")=="push":raise SystemExit()
+              status=read(root/"status.json")
+              records={g:read(root/g/"checkpoint.json")["records"] for g in ("LOTO_6_45","LOTO_6_55","KENO")}
+              deep={g:read(root/g/"deep.json")["records"] for g in records if "deep" in status[g]}
+              if os.getenv("GITHUB_EVENT_NAME")=="workflow_run":
+                  train_id=str(read(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]))["workflow_run"]["id"])
+                  if not any(train_id in [s["run"],s.get("deep",{}).get("run")] for s in status.values()):
+                      print("No changes from this training run")
+                      raise SystemExit()
+              sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+              print("progress",sha,flush=True)
+              data=json.dumps(dict(status=status,records=records,deep=deep,sha=sha)).encode()
           token_url=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]+"&audience=vietlotlab-wwlohfzzjkysoqmaetjo"
           token=json.load(http.urlopen(http.Request(token_url,headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}),timeout=30))["value"]
           req=http.Request("https://wwlohfzzjkysoqmaetjo.supabase.co/functions/v1/vietlot-sync",data=data,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
