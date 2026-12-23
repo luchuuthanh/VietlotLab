@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/supabase.yml']
   workflow_run:
-    workflows: ['VietlotLab training']
+    workflows: ['VietlotLab training', 'VietlotLab V3']
     types: [completed]
     branches: [main]
 permissions:
@@ -32,7 +32,16 @@ jobs:
           root=pathlib.Path("results")
           def read(p):return json.loads(p.read_text())
           games=("LOTO_6_45","LOTO_6_55","KENO")
-          if all((root/"v2"/(g+".json")).exists() for g in games):
+          event=read(pathlib.Path(os.environ["GITHUB_EVENT_PATH"])).get("workflow_run",{})
+          if os.getenv("GITHUB_EVENT_NAME")=="push":raise SystemExit()
+          if event.get("name")=="VietlotLab V3" or (not event and (root/"v3"/"latest.json").is_file()):
+              if event and event.get("conclusion")!="success":raise SystemExit()
+              v=read(root/"v3"/"latest.json")
+              if event and str(event["id"])!=v["run"]:raise ValueError("unrelated run")
+              sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+              data=json.dumps(dict(v3=v,sha=sha),separators=(",",":")).encode()
+              records={g:[1] for g in v["games"]}
+          elif all((root/"v2"/(g+".json")).exists() for g in games):
               comparison={g:read(root/"v2"/(g+".json")) for g in games}
               records={g:c["rows"] for g,c in comparison.items()}
               sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
