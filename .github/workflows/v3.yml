@@ -1,0 +1,85 @@
+name: VietlotLab V3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vietlotlab-progress
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.repository == 'luchuuthanh/VietlotLab' && !github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: progress
+          path: ledger
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read the three source files at one revision and check their hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          export SOURCE_SHA=$(gh api repos/luchuuthanh/Vietlott-XSMN-Analysis/commits/main --jq '.sha')
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          base="https://raw.githubusercontent.com/luchuuthanh/Vietlott-XSMN-Analysis/$SOURCE_SHA/data/vietlott"
+          curl -fsSL --retry 2 "$base/manifest.json" >manifest.json
+          for g in 535 645 655; do
+            curl -fsSL --retry 2 "$base/power$g.jsonl" >"local$g.jsonl"
+          done
+          mkdir -p results/v3
+          if test -f ledger/results/v3/latest.json; then cp ledger/results/v3/latest.json results/v3/; fi
+          python - <<'PY'
+          import json,hashlib,pathlib
+          games=json.load(open('manifest.json'))['games']
+          p=pathlib.Path('results/v3/latest.json')
+          old=json.loads(p.read_text())['games'] if p.exists() else {}
+          for g,key in [('535','POWER535'),('645','MEGA645'),('655','POWER655')]:
+              a=games[key]
+              data=open('local'+g+'.jsonl','rb').read()
+              assert hashlib.sha256(data).hexdigest()==a['sha256']
+              assert len(data.splitlines())==a['records']>=old.get(g,{}).get('last',0)
+              print(g,a['records'],a['latest_date'],a['sha256'])
+          PY
+      - name: Install CPU libraries
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.3.5 scikit-learn==1.8.0 xgboost-cpu==3.0.4 river==0.23.0
+          python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Replay three isolated streams and recount every result
+        run: |
+          set -eu
+          mkdir audit
+          ids=()
+          for g in 535 645 655; do
+            python v3.py "$g" audit &
+            ids+=("$!")
+          done
+          for id in "${ids[@]}";do wait "$id";done
+          python v3_check.py audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-locks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: audit/
+          retention-days: 7
+          compression-level: 9
+      - name: Publish only verified summaries
+        run: |
+          mkdir -p ledger/results/v3
+          cp audit/latest.json ledger/results/v3/
+          cd ledger
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add results/v3/latest.json
+          git commit -m "V3 verified replay $GITHUB_RUN_ID"
+          git push origin HEAD:progress
